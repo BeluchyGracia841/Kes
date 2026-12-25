@@ -19,14 +19,22 @@ export interface Pay { id: string; at: string; n: number }
 export interface Debt { id: string; who: string; dir: 'owe' | 'lent'; amount: number; cur: Cur; at: string; by?: string; note: string; pays: Pay[] }
 export interface Pot { id: string; name: string; look: Look; goal: number; cur: Cur; at: string; by?: string; puts: Pay[]; got?: string }
 export interface Sheet { id: string; kind: 'list' | 'note'; title: string; text: string; at: string; items: { id: string; text: string; price?: number; done?: boolean }[] }
+/** A prop firm challenge: what it cost, how it ended, what it paid. */
+export const STAGES = ['run', 'funded', 'failed'] as const
+export type Stage = typeof STAGES[number]
+export interface Prop { id: string; firm: string; size: string; cost: number; cur: Cur; at: string; stage: Stage; end?: string; pays: Pay[] }
+/** Something wanted, left to cool for a few days before deciding. */
+export interface Want { id: string; name: string; price: number; cur: Cur; at: string; wait: number; out?: 'bought' | 'dropped' | 'saved'; end?: string }
+/** `cat`: no expense in a category; `zero`: a number of days without spending; `save`: an amount put aside. */
+export interface Dare { id: string; kind: 'cat' | 'zero' | 'save'; cat?: string; goal: number; from: string; days: number }
 export interface State {
   v: 1; ready: boolean; lang?: string; dark: boolean; flat?: boolean; hide?: boolean; name: string; cur: Cur; /** One unit of a currency, in the main one. */ rates: Partial<Record<Cur, number>>
-  accounts: Account[]; cats: Cat[]; moves: Move[]; bills: Bill[]; debts: Debt[]; pots: Pot[]; sheets: Sheet[]; /** Days marked as « nothing spent ». */ zero: string[]; saved?: string
+  accounts: Account[]; cats: Cat[]; moves: Move[]; bills: Bill[]; debts: Debt[]; pots: Pot[]; sheets: Sheet[]; props: Prop[]; wants: Want[]; dares: Dare[]; /** Days marked as « nothing spent ». */ zero: string[]; saved?: string
 }
 export const CATS: Cat[] = [
   { id: 'food', icon: 'basket', t: 'out', need: true }, { id: 'eat', icon: 'eat', t: 'out' }, { id: 'home', icon: 'home', t: 'out', need: true }, { id: 'power', icon: 'power', t: 'out', need: true }, { id: 'phone', icon: 'phone', t: 'out', need: true }, { id: 'ride', icon: 'ride', t: 'out', need: true }, { id: 'health', icon: 'health', t: 'out', need: true }, { id: 'family', icon: 'family', t: 'out', need: true }, { id: 'wear', icon: 'wear', t: 'out' }, { id: 'fun', icon: 'fun', t: 'out' }, { id: 'subs', icon: 'subs', t: 'out' }, { id: 'learn', icon: 'learn', t: 'out' }, { id: 'prop', icon: 'trade', t: 'out', trade: true }, { id: 'other', icon: 'other', t: 'out' },
   { id: 'job', icon: 'job', t: 'in' }, { id: 'side', icon: 'side', t: 'in' }, { id: 'payout', icon: 'trade', t: 'in', trade: true }, { id: 'help', icon: 'gift', t: 'in' }, { id: 'more', icon: 'other', t: 'in' }]
-export const blank = (): State => ({ v: 1, ready: false, dark: true, name: '', cur: 'USD', rates: {}, accounts: [], cats: CATS, moves: [], bills: [], debts: [], pots: [], sheets: [], zero: [] })
+export const blank = (): State => ({ v: 1, ready: false, dark: true, name: '', cur: 'USD', rates: {}, accounts: [], cats: CATS, moves: [], bills: [], debts: [], pots: [], sheets: [], props: [], wants: [], dares: [], zero: [] })
 export const newId = () => crypto.randomUUID()
 export const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100
 
@@ -87,7 +95,34 @@ export function fill(s: State, today: string) { const p = plan(s, today), from =
 /** The money at hand day by day, if only the recorded bills and incomes happen. Late ones count today. */
 export function forecast(s: State, today: string, n = 30) { let v = plan(s, today).have; const c = coming(s, add(today, n)); return range(today, add(today, n)).map((at, i) => { for (const x of c) if (x.at === at || !i && x.at < today) if (!accOf(s, x.b.acc)?.off) v += worth(s, x.b) * (x.b.t === 'in' ? 1 : -1); return { at, v } }) }
 /** Removes a movement, and the debt payment recorded with it. */
-export const dropMove = (s: State, id: string): State => ({ ...s, moves: s.moves.filter(m => m.id !== id), debts: s.debts.map(d => d.pays.some(p => p.id === id) ? { ...d, pays: d.pays.filter(p => p.id !== id) } : d) })
+export const dropMove = (s: State, id: string): State => ({ ...s, moves: s.moves.filter(m => m.id !== id), debts: s.debts.map(d => unpay(d, id)), props: s.props.map(d => unpay(d, id)) })
+const unpay = <V extends { pays: Pay[] }>(d: V, id: string): V => d.pays.some(p => p.id === id) ? { ...d, pays: d.pays.filter(p => p.id !== id) } : d
+/** Saves a movement, and keeps the notebook line recorded with it in step. */
+export function saveMove(s: State, m: Move): State {
+  const cur = curOf(s, m.acc), fix = <V extends { pays: Pay[]; cur: Cur }>(d: V): V => d.cur === cur && d.pays.some(p => p.id === m.id) ? { ...d, pays: d.pays.map(p => p.id === m.id ? { ...p, n: m.amount, at: m.at } : p) } : d
+  return { ...s, moves: s.moves.some(x => x.id === m.id) ? s.moves.map(x => x.id === m.id ? m : x) : [...s.moves, m], zero: m.t === 'out' ? s.zero.filter(z => z !== m.at) : s.zero, debts: s.debts.map(fix), props: s.props.map(p => fix(p.id === m.id && p.cur === cur ? { ...p, cost: m.amount } : p)) }
+}
+/** One person paid for several: only their own share is spending, the rest is lent. */
+export function share(s: State, m: Move, who: string[]): State {
+  const names = who.map(x => x.trim()).filter(Boolean); if (!names.length) return saveMove(s, m)
+  const part = Math.floor(m.amount / (names.length + 1) * 100 + 1e-6) / 100, cur = curOf(s, m.acc), L: Debt[] = names.map(x => ({ id: newId(), who: x, dir: 'lent', amount: part, cur, at: m.at, note: m.note, pays: [] }))
+  const o = saveMove(s, { ...m, amount: r2(m.amount - part * names.length) }); return part > 0 ? { ...o, debts: [...o.debts, ...L], moves: [...o.moves, ...L.map((d): Move => ({ id: d.id, at: m.at, t: 'out', amount: part, acc: m.acc, cat: DEBT, note: d.who }))] } : o
+}
+export interface Desk { cost: number; back: number; net: number; run: number; funded: number; failed: number; paid: number; last?: string }
+export function desk(s: State): Desk {
+  const o: Desk = { cost: 0, back: 0, net: 0, run: 0, funded: 0, failed: 0, paid: 0 }; for (const p of s.props) { o.cost += conv(s, p.cost, p.cur); o.back += conv(s, paid(p.pays), p.cur); o[p.stage]++; if (p.pays.length) o.paid++; if (p.stage === 'failed' && p.end && (!o.last || p.end > o.last)) o.last = p.end }
+  o.net = o.back - o.cost; return o
+}
+export const ripe = (w: Want, today: string) => Math.max(0, diff(today, add(w.at, w.wait)))
+export interface DareNow { have: number; left: number; state: 'run' | 'won' | 'lost'; end: string }
+export function dareAt(s: State, d: Dare, today: string): DareNow {
+  const end = add(d.from, d.days - 1), to = today < end ? today : end, left = Math.max(0, diff(today, end) + 1), M = s.moves.filter(m => m.t === 'out' && !m.bill && m.cat !== DEBT && m.at >= d.from && m.at <= to)
+  if (d.kind === 'cat') { const hit = M.filter(m => m.cat === d.cat).map(m => m.at).sort()[0]; return { have: hit ? diff(d.from, hit) : diff(d.from, to) + (left ? 0 : 1), left, state: hit ? 'lost' : left ? 'run' : 'won', end } }
+  if (d.kind === 'zero') { const spent = new Set(M.map(m => m.at)), have = range(d.from, to).filter(k => !spent.has(k) && (k < today || s.zero.includes(k))).length; return { have, left, state: have >= d.goal ? 'won' : have + diff(to, end) + (left && !s.zero.includes(today) && !spent.has(today) ? 1 : 0) < d.goal ? 'lost' : 'run', end } }
+  const have = Math.max(0, s.pots.reduce((n, p) => n + conv(s, p.puts.reduce((a, x) => a + (x.at >= d.from && x.at <= end ? x.n : 0), 0), p.cur), 0)); return { have, left, state: have >= d.goal ? 'won' : left ? 'run' : 'lost', end }
+}
+/** Seven days against the seven before. */
+export function week(s: State, today: string) { const a = sum(s, add(today, -6), today), b = sum(s, add(today, -13), add(today, -7)), top = Object.keys(a.by).filter(k => !catOf(s, k)?.trade).sort((x, y) => a.by[y] - a.by[x])[0]; return { now: a.out, before: b.out, known: (since(s) ?? today) <= add(today, -13), calm: range(add(today, -6), today).filter(k => !a.days[k] && (k < today || s.zero.includes(k)) && k >= (since(s) ?? today)).length, top, topN: top ? a.by[top] : 0 } }
 /** The usual monthly amount of each category, to propose a budget. */
 export function habits(s: State, today: string) { const from = since(s), M = from ? [1, 2, 3].map(n => monthBack(ym(today), n)).filter(m => first(m) >= from).map(m => month(s, m)) : [], o: Record<string, number> = {}; for (const m of M) for (const k in m.by) o[k] = (o[k] ?? 0) + m.by[k] / M.length; return o }
 export interface Month { in: number; out: number; need: number; tIn: number; tOut: number; by: Record<string, number>; inBy: Record<string, number>; days: Record<string, number>; n: number; net: number }
@@ -149,5 +184,8 @@ export function sane(x: unknown): State | undefined {
   if (!s.debts.every(d => obj(d) && str(d.id) && str(d.who) && str(d.note) && ['owe', 'lent'].includes(d.dir) && num(d.amount) && cur(d.cur) && isKey(d.at) && opt(d.by) && pays(d.pays))) return
   if (!s.pots.every(p => obj(p) && str(p.id) && str(p.name) && LOOKS.includes(p.look) && num(p.goal) && p.goal > 0 && cur(p.cur) && isKey(p.at) && opt(p.by) && opt(p.got) && pays(p.puts))) return
   if (!s.sheets.every(n => obj(n) && str(n.id) && str(n.title) && str(n.text) && isKey(n.at) && ['list', 'note'].includes(n.kind) && arr(n.items) && n.items.every(i => str(i.text) && (i.price === undefined || num(i.price)))) || !s.zero.every(isKey)) return
-  return { ...blank(), ...s }
+  // Backups made before these pages existed do not have them.
+  const P = s.props ?? [], W = s.wants ?? [], X = s.dares ?? []; if (![P, W, X].every(arr)) return
+  if (!P.every(p => obj(p) && str(p.id) && str(p.firm) && str(p.size) && num(p.cost) && cur(p.cur) && isKey(p.at) && STAGES.includes(p.stage) && opt(p.end) && pays(p.pays)) || !W.every(x => obj(x) && str(x.id) && str(x.name) && num(x.price) && cur(x.cur) && isKey(x.at) && num(x.wait) && x.wait >= 0 && x.wait <= 400 && opt(x.end)) || !X.every(d => obj(d) && str(d.id) && ['cat', 'zero', 'save'].includes(d.kind) && num(d.goal) && d.goal > 0 && isKey(d.from) && num(d.days) && d.days >= 1 && d.days <= 400)) return
+  return { ...blank(), ...s, props: P, wants: W, dares: X }
 }

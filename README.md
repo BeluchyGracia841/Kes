@@ -13,6 +13,10 @@
 - **Savings**: goals with an amount and a date.
 - **Notebook**: debts and loans, shopping lists with totals, notes.
 - **Advice**: fixed rules that quote your own figures, a health score, a "what if" simulator and a payday splitter. It is about budgeting, not investment advice.
+- **Trading**: each prop firm challenge with its cost, outcome and payouts, and what is left to win back.
+- **Wants and dares**: let a purchase cool for a few days, and take on savings dares.
+- **Shared expenses**: pay for several people, only your share counts and the rest is owed to you.
+- **Reminders**: put your bills in your phone's calendar.
 - **Analysis**: month by month, day by day, trading kept apart, with PDF and Word reports.
 
 Your figures stay in your browser: no account, no server, no bank connection. Download a backup from the settings to change device. The app works offline.

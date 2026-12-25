@@ -4,7 +4,7 @@ import type { Look } from '../lib/core'
 export interface Colors { accent: string; gain: string; loss: string; warn: string; ink: string; muted: string; piece: string; deep: string; blue: string }
 /** An object, the space it needs in units, and its movement over time in seconds. */
 export interface Scene { g: Group; w: number; h: number; tick: (t: number) => void; hit?: (r: Raycaster) => number | undefined }
-export interface Data { jar: { part: number; was?: number }; receipt: { rows: number[] }; stacks: { bars: { v: number; tone: 'accent' | 'loss' }[] }; calendar: { n: number; late: boolean }; notebook: null; scale: { tilt: number }; rosette: { v: number[] }; gears: null; prize: { look: Look; part: number; win?: boolean } }
+export interface Data { jar: { part: number; was?: number }; receipt: { rows: number[] }; stacks: { bars: { v: number; tone: 'accent' | 'loss' }[] }; calendar: { n: number; late: boolean }; notebook: null; scale: { tilt: number }; rosette: { v: number[] }; gears: null; candles: { v: number[] }; hourglass: { part: number }; prize: { look: Look; part: number; win?: boolean } }
 export type Name = keyof Data
 
 const TAU = Math.PI * 2, { sin, cos, abs, max, min, floor, PI } = Math
@@ -110,4 +110,19 @@ function prize(c: Colors, d: Data['prize']): Scene {
     bits.forEach((x, i) => { const u = t - .5, a = rnd(i) * TAU; x.visible = u > 0 && u < 2; if (!x.visible) return; const q = 1 - (1 - u / 2) ** 2, r = .5 + rnd(i + 50) * 1.5; x.position.set(cos(a) * r * q, .2 + (1 + rnd(i + 9)) * 1.3 * q - u * u * .6, sin(a) * r * q); x.rotation.set(u * 5, u * 4 + i, 0); x.scale.setScalar(1 - u / 2) })
   } }
 }
-export const SCENES: { [K in Name]: (c: Colors, d: Data[K]) => Scene } = { jar, receipt, stacks, calendar, notebook, scale, rosette, gears, prize }
+/** The trading till: one candle per challenge, green when it paid more than it cost. */
+function candles(c: Colors, d: Data['candles']): Scene {
+  const V = (d.v.length ? d.v : [-.4, .5, -.3, .8, .4, 1]).slice(-8), g = new Group(), n = V.length; let y = 0; const lows: number[] = [], at = V.map(v => { const a = y; y += v; lows.push(min(a, y)); return a }), lo = min(...lows), hi = max(...V.map((v, i) => max(at[i], at[i] + v))), k = 2.1 / max(.5, hi - lo)
+  const L = V.map((v, i) => { const p = put(g, new Group(), (i - (n - 1) / 2) * .46, (at[i] + v / 2 - (hi + lo) / 2) * k, sin(i * 1.7) * .12), m = metal(v < 0 ? c.loss : c.gain, { metalness: .45, roughness: .28 }), h = max(.08, abs(v) * k); put(p, new Mesh(new BoxGeometry(.3, h, .3), m)); put(p, new Mesh(new CylinderGeometry(.022, .022, h + .5, 12), metal(c.muted, { metalness: .8 }))); return p })
+  const base = put(g, new Mesh(cut(pad(max(2.4, n * .46 + .5), .8, .2), .07, .02), metal(c.piece)), 0, -1.5, 0); base.rotation.x = PI / 2
+  return { g, w: max(3.2, n * .46 + 1), h: 3.7, tick: t => { L.forEach((p, i) => { const u = ease(t * 1.3 - i * .14); p.scale.set(u || .001, u || .001, u || .001); p.rotation.y = (1 - u) * 3 }); g.rotation.set(.14, .38 + sin(t * .42) * .3, 0); g.position.y = sin(t * .9) * .03 } }
+}
+/** Waiting before buying: the sand that has run is the time already waited. */
+function hourglass(c: Colors, d: Data['hourglass']): Scene {
+  const g = new Group(), k = clamp(d.part), P = [[.06, 0], [.12, .14], [.5, .5], [.7, .85], [.7, 1.15]], prof = (s: number) => P.map(([x, y]) => new Vector2(x, y * s)), glass = () => new MeshStandardMaterial({ color: c.muted, transparent: true, opacity: .2, roughness: .05, metalness: .3, depthWrite: false, side: DoubleSide, envMapIntensity: 2 }), sand = coin(c), gold = metal(c.accent, { metalness: .8, roughness: .25 })
+  for (const s of [1, -1]) { const m = put(g, new Mesh(new LatheGeometry(s > 0 ? prof(1) : prof(-1).reverse(), 56), glass())); m.renderOrder = 2; const cap = put(g, new Mesh(new CylinderGeometry(.9, .9, .13, 56), metal(c.piece)), 0, s * 1.24, 0); cap.name = 'cap'; const r = put(g, new Mesh(new TorusGeometry(.9, .035, 10, 56), gold), 0, s * 1.17, 0); r.rotation.x = PI / 2 }
+  for (let i = 0; i < 3; i++) { const a = i / 3 * TAU; put(g, new Mesh(new CylinderGeometry(.045, .045, 2.4, 16), gold), cos(a) * .8, 0, sin(a) * .8) }
+  const wide = (y: number) => y < .14 ? .05 + y * .4 : y < .5 ? .1 + (y - .14) * 1.05 : y < .85 ? .47 + (y - .5) * .57 : .66, up = max(.02, (1 - k) * .95), top = put(g, new Mesh(new LatheGeometry([[0, .03], ...[.14, .3, .5, .7, .85, 1].map(y => [wide(min(y, up)), min(y, up)]), [0, up]].map(([x, y]) => new Vector2(x, y)), 48), sand)), pile = put(g, new Mesh(new ConeGeometry(.64, 1, 48), sand), 0, -1.15, 0), flow = put(g, new Mesh(new CylinderGeometry(.018, .018, 1.1, 10), sand), 0, -.55, 0); top.visible = k < .98
+  return { g, w: 3, h: 3.1, tick: t => { const u = ease(t * .8), h = (.1 + k * .7) * u + .001; pile.scale.set(.55 + k * .45, h, .55 + k * .45); pile.position.y = -1.15 + h / 2; flow.visible = k < .98 && u > .4; flow.scale.x = flow.scale.z = 1 + sin(t * 22) * .25; g.rotation.set(.12, t * .22, (1 - u) * PI + sin(t * .6) * .03) } }
+}
+export const SCENES: { [K in Name]: (c: Colors, d: Data[K]) => Scene } = { jar, receipt, stacks, calendar, notebook, scale, rosette, gears, candles, hourglass, prize }
