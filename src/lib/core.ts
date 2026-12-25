@@ -79,8 +79,23 @@ export const yearly = (b: Bill) => b.amount * { week: 52, two: 26, month: 12, ye
 /** Every date a bill falls on until `to`, starting with the one still unpaid. */
 export function dates(b: Bill, to: string) { const out: string[] = []; for (let k = b.next; k <= to && out.length < 400; k = step(b, k)) out.push(k); return out }
 export const coming = (s: State, to: string, t?: 'out' | 'in') => s.bills.filter(b => !t || b.t === t).flatMap(b => dates(b, to).map((at, i) => ({ at, b, now: i === 0 }))).sort((x, y) => x.at.localeCompare(y.at))
-/** Records a bill as paid and moves it to its next date. */
-export const settle = (s: State, id: string, today: string): State => { const b = s.bills.find(x => x.id === id); return b ? { ...s, moves: [...s.moves, { id: newId(), at: today, t: b.t, amount: b.amount, acc: b.acc, cat: b.cat, note: b.name, bill: b.id }], bills: s.bills.map(x => x.id === id ? { ...x, next: step(x, x.next) } : x) } : s }
+/** Records a bill as paid and moves it to its next date. `o`: what was really paid, and whether it becomes the usual amount. */
+export const settle = (s: State, id: string, today: string, o: { amount?: number; acc?: string; keep?: boolean } = {}): State => { const b = s.bills.find(x => x.id === id); return b ? { ...s, moves: [...s.moves, { id: newId(), at: today, t: b.t, amount: o.amount ?? b.amount, acc: o.acc ?? b.acc, cat: b.cat, note: b.name, bill: b.id }], bills: s.bills.map(x => x.id === id ? { ...x, next: step(x, x.next), ...(o.keep && o.amount ? { amount: o.amount } : {}) } : x) } : s }
+export const monday = (k: string) => add(k, -((dow(k) + 6) % 7))
+/** One line of a receipt. `bill`: can be paid from here. `move`: the payment already recorded. */
+export interface SlipLine { key: string; name: string; at: string; n: number; cur: Cur; state: 'paid' | 'due' | 'late'; bill?: string; debt?: string; move?: string }
+export interface Slip { a: string; b: string; lines: SlipLine[]; paid: number; left: number; total: number }
+/** What had to be paid between two dates: payments made then, and what is still owed. What was missed before joins the receipt that holds today. */
+export function slip(s: State, a: string, b: string, today: string): Slip {
+  const from = a <= today && today <= b ? '' : a, st = (at: string) => at < today ? 'late' as const : 'due' as const, L: SlipLine[] = []
+  for (const m of s.moves) if (m.bill && m.t === 'out' && m.at >= a && m.at <= b) L.push({ key: m.id, name: m.note, at: m.at, n: m.amount, cur: curOf(s, m.acc), state: 'paid', move: m.id })
+  for (const x of coming(s, b, 'out')) if (x.at >= from) L.push({ key: x.b.id + x.at, name: x.b.name, at: x.at, n: x.b.amount, cur: curOf(s, x.b.acc), state: st(x.at), ...(x.now ? { bill: x.b.id } : {}) })
+  for (const d of s.debts) if (d.dir === 'owe') { for (const p of d.pays) if (p.at >= a && p.at <= b) L.push({ key: p.id, name: d.who, at: p.at, n: p.n, cur: d.cur, state: 'paid', debt: d.id, ...(s.moves.some(m => m.id === p.id) ? { move: p.id } : {}) }); if (d.by && d.by <= b && d.by >= from && leftOf(d)) L.push({ key: d.id, name: d.who, at: d.by, n: leftOf(d), cur: d.cur, state: st(d.by), debt: d.id }) }
+  const add2 = (l: SlipLine[]) => r2(l.reduce((n, x) => n + conv(s, x.n, x.cur), 0)), done = add2(L.filter(x => x.state === 'paid')), left = add2(L.filter(x => x.state !== 'paid'))
+  return { a, b, lines: L.sort((x, y) => x.at.localeCompare(y.at) || x.name.localeCompare(y.name)), paid: done, left, total: r2(done + left) }
+}
+/** What a bill really cost, newest first. */
+export function track(s: State, id: string, today: string) { const l = s.moves.filter(m => m.bill === id).sort((a, b) => b.at.localeCompare(a.at)), y = l.filter(m => m.at > plus(today, -12)), n = y.map(m => worth(s, m)); return { l, year: n.reduce((a, b) => a + b, 0), mean: n.length ? n.reduce((a, b) => a + b, 0) / n.length : 0 } }
 
 export interface Plan { have: number; /** Incomes expected in the period kept. */ inc: number; pots: number; due: number; free: number; end: string; pay: boolean; days: number; today: number; allow: number; left: number }
 /** What can be spent today: the highest daily amount that holds up to every coming payday, this one and the next.

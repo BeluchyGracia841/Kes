@@ -16,6 +16,7 @@
 - **Trading**: each prop firm challenge with its cost, outcome and payouts, and what is left to win back.
 - **Wants and dares**: let a purchase cool for a few days, and take on savings dares.
 - **Shared expenses**: pay for several people, only your share counts and the rest is owed to you.
+- **Receipts**: what is to be paid this week or this month, ticked off as you pay, to share or save as a PDF.
 - **Reminders**: put your bills in your phone's calendar.
 - **Analysis**: month by month, day by day, trading kept apart, with PDF and Word reports.
 

@@ -5,7 +5,8 @@ import { makeT } from '../src/lib/i18n'
 import { csv, report } from '../src/lib/report'
 import { moneyIn } from '../src/lib/text'
 import { ics } from '../src/lib/ics'
-import { dareAt, desk, ripe, saveMove, share, week, dropMove, forecast, balances, blank, budgets, coming, dates, DEBT, habit, health, lastDay, month, monthBack, plan, plus, potAt, runway, sane, setMain, settle, usual, wealth, yearly, type Bill, type Move, type State } from '../src/lib/core'
+import { slipText } from '../src/lib/slip'
+import { monday, slip, track, dareAt, desk, ripe, saveMove, share, week, dropMove, forecast, balances, blank, budgets, coming, dates, DEBT, habit, health, lastDay, month, monthBack, plan, plus, potAt, runway, sane, setMain, settle, usual, wealth, yearly, type Bill, type Move, type State } from '../src/lib/core'
 let n = 0
 const mv = (at: string, amount: number, o: Partial<Move> = {}): Move => ({ id: String(n++), at, t: 'out', amount, acc: 'a', cat: 'food', note: '', ...o })
 const base = (o: Partial<State> = {}): State => ({ ...blank(), ready: true, cur: 'HTG', rates: { USD: 130 }, accounts: [{ id: 'a', name: 'Poche', kind: 'cash', cur: 'HTG', start: 10000 }, { id: 'u', name: 'Banque', kind: 'bank', cur: 'USD', start: 100 }, { id: 't', name: 'Broker', kind: 'trading', cur: 'USD', start: 500, off: true }], ...o })
@@ -58,4 +59,12 @@ it('cools wants, sums the week, opens older backups and writes the calendar', ()
   expect(ripe({ id: 'w', name: 'x', price: 1, cur: 'HTG', at: '2027-01-01', wait: 2 }, '2027-01-02')).toBe(1); expect(week(base({ moves: [mv('2026-12-20', 70), mv('2027-01-02', 30)] }), '2027-01-05')).toMatchObject({ now: 30, before: 0, calm: 5, known: true, top: 'food' })
   const { props: _p, wants: _w, dares: _d, ...old } = base(); expect(sane(old)).toMatchObject({ props: [], wants: [], dares: [] }); for (const x of [{ props: [{}] }, { wants: 3 }, { dares: [{ id: '1', kind: 'x', goal: 1, from: '2027-01-01', days: 7 }] }]) expect(sane({ ...base(), ...x })).toBeUndefined()
   const t = makeT('fr'), c = ics(base({ bills: [bill({ name: 'Loyer, maison ' + 'é'.repeat(60) })] }), t, moneyIn(base(), 'fr')); expect(c).toContain('RRULE:FREQ=MONTHLY;BYMONTHDAY=28,29,30,31;BYSETPOS=-1'); expect(c).toContain('Loyer\\, maison'); expect(c.split('\r\n').every(l => new TextEncoder().encode(l).length <= 75)).toBe(true)
+})
+it('writes the receipt of a week and of a month', () => {
+  expect(monday('2027-01-10')).toBe('2027-01-04'); expect(monday('2027-01-04')).toBe('2027-01-04')
+  const s = base({ bills: [bill({ next: '2027-01-02', day: 2 }), bill({ id: 'w', name: 'Bus', amount: 100, every: 'week', next: '2027-01-08', day: 8 }), bill({ id: 'u', name: 'Net', amount: 10, acc: 'u', next: '2027-01-20', day: 20 }), bill({ id: 'j', t: 'in', cat: 'job', next: '2027-01-08', day: 8 })], moves: [mv('2027-01-05', 700, { bill: 'z', note: 'Kouran' }), mv('2027-01-05', 50)], debts: [{ id: 'd', who: 'Ana', dir: 'owe', amount: 500, cur: 'HTG', at: '2026-12-01', by: '2027-01-09', note: '', pays: [{ id: 'q', at: '2027-01-04', n: 200 }] }] })
+  const w = slip(s, '2027-01-04', '2027-01-10', '2027-01-06'); expect(w.lines.map(l => [l.name, l.n, l.state])).toEqual([['Loyer', 3000, 'late'], ['Ana', 200, 'paid'], ['Kouran', 700, 'paid'], ['Bus', 100, 'due'], ['Ana', 300, 'due']]); expect(w).toMatchObject({ paid: 900, left: 3400, total: 4300 })
+  const m = slip(s, '2027-01-01', '2027-01-31', '2027-01-06'); expect(m.lines.filter(l => l.name === 'Bus').map(l => !!l.bill)).toEqual([true, false, false, false]); expect(m.left).toBe(3000 + 400 + 1300 + 300); expect(slip(s, '2027-01-11', '2027-01-17', '2027-01-06').lines.map(l => l.name)).toEqual(['Bus'])
+  const p = settle(s, 'b', '2027-01-06', { amount: 3200, keep: true }); expect(p.bills[0]).toMatchObject({ next: '2027-02-02', amount: 3200 }); expect(track(p, 'b', '2027-01-06')).toMatchObject({ year: 3200, mean: 3200 }); expect(settle(s, 'b', '2027-01-06', { amount: 9 }).bills[0].amount).toBe(3000)
+  const x = slipText(w, 'Semaine', { t: makeT('fr'), money: moneyIn(s, 'fr'), date: k => k }); expect(x).toContain('☐ 2027-01-02 · Loyer'); expect(x).toContain('(en retard)'); expect(x).toContain('✓ 2027-01-05 · Kouran')
 })
