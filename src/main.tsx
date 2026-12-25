@@ -39,4 +39,4 @@ createRoot(document.getElementById('root')!).render(<BrowserRouter><AppProvider>
 
 // A new version can replace a page while the app is open: load it, once a minute at most.
 addEventListener('vite:preloadError', () => { const k = 'kes.reload', last = Number(sessionStorage.getItem(k) ?? 0); if (navigator.onLine && Date.now() - last > 60000) { sessionStorage.setItem(k, String(Date.now())); location.reload() } })
-if (import.meta.env.PROD && 'serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js')
+if (import.meta.env.PROD && 'serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => { /* the app works without it, only not offline */ })
